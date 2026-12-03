@@ -589,7 +589,7 @@ function trainModal(q) {
     if (it.rounds) h += `<div class="note">Stability and strength: ${it.rounds} rounds instead of 3. Keep the weights the same.</div>`;
     if (s.main) h += `<div class="dim">Main move: ${esc(s.main)}</div>`;
     h += s.blocks.map(blockHtml).join('');
-    h += `<details class="box"><summary>How to level this up</summary><ul class="dots">${PLAN.LEVEL_UP.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
+    h += `<details class="box"><summary>Which weight to use</summary><ul class="dots">${PLAN.WEIGHTS.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details><details class="box"><summary>How to level this up</summary><ul class="dots">${PLAN.LEVEL_UP.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
     if (it.mode !== 'light' && (it.mode !== 'short' || it.timer)) {
       let line;
       if (s.amrap && !it.timer) { const n = PLAN.amrapSets(src); line = `${n} set${n > 1 ? 's' : ''} of 2 min${n > 1 ? ', 2 min rest between' : ''}`; TSEQ = intervals(n, 120, 120, 'AMRAP set'); }
@@ -601,7 +601,12 @@ function trainModal(q) {
     h += `<div class="blk"><b>Format<small>${rounds.length} rounds of ${rounds[0].s} s</small></b><ul class="dots">${rounds.map(p => `<li>${esc(p.l)}</li>`).join('')}</ul></div><div class="dim">Rests between rounds stand in for your opponent's turn. Full battle intensity every round.</div>`;
     TSEQ = seq;
   } else if (it.timer) { TSEQ = intervals(...it.timer); }
-  else if (it.k === 'run' && it.min) TSEQ = [{ l: 'Easy run: talking pace', s: it.min * 60, k: 'work' }];
+  else if (it.k === 'run' && it.min) {
+    const tm = S.settings.runMode === 'treadmill';
+    h += `<div class="subnav"><button data-act="runmode" data-m="outside" data-id="${q.id}" class="${tm ? '' : 'on'}">Outside</button><button data-act="runmode" data-m="treadmill" data-id="${q.id}" class="${tm ? 'on' : ''}">Treadmill</button></div>`
+      + blockHtml([tm ? 'Treadmill setup' : 'Outside setup', '', tm ? PLAN.RUN_TREADMILL : PLAN.RUN_OUTSIDE]);
+    TSEQ = [{ l: tm ? 'Warm-up walk: 5 km/h' : 'Warm-up: brisk walk', s: 180, k: 'prep' }, { l: tm ? 'Easy run: start at 7 km/h, 1% incline' : 'Easy run: talking pace', s: it.min * 60, k: 'work' }, { l: 'Cool-down walk', s: 120, k: 'prep' }];
+  }
   h += `<div class="row wrap mt">`;
   if (TSEQ) h += `<button class="btn gold" data-act="timer" data-title="${esc(title)}">▶ Start timer</button>`;
   if (V === T) h += `<button class="btn" data-act="toggle" data-id="${q.id}" data-close="1">${q.done ? 'Mark not done' : '✔ Complete quest'}</button>`;
@@ -816,6 +821,7 @@ const ACT = {
   tpause() { if (!TM) return; if (TM.paused == null) { TM.paused = TM.end - Date.now(); $('#tPause').textContent = 'Resume'; } else { TM.end = Date.now() + TM.paused; TM.paused = null; $('#tPause').textContent = 'Pause'; } },
   tskip() { if (TM) { TM.paused = null; $('#tPause').textContent = 'Pause'; TM.end = Date.now(); tick(); } },
   tstop() { stopTimer(); },
+  runmode(el) { S.settings.runMode = el.dataset.m; save(); openQuest(el.dataset.id); },
   movemenu() {
     const T = today(); let opts = '';
     for (let i = 0; i <= 7; i++) { const d = addDays(T, i); if (d !== V) opts += `<option value="${d}">${nice(d)}: ${esc(trainItems(d).map(x => x.title).join(' + ') || 'nothing planned')}</option>`; }

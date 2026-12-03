@@ -104,6 +104,35 @@ const PLAN = (() => {
     'Elbow: wrist preps and 10 slow wall or knee push-ups before any push-up. Keep push-ups slow.',
   ];
 
+  // Starting loads per hand. The rule matters more than the numbers.
+  const WEIGHTS = [
+    'The rule: finish every set feeling you could do 2-3 more clean reps. 4 or more left? Go heavier next round. Form breaking? Go lighter.',
+    'Squats, front squats, deadlifts, rows: start at 8-10 kg per hand.',
+    'Thrusters, push press, cleans, devil press: start at 6-8 kg per hand.',
+    'Curl to press, Arnold press, overhead lunges, windmill: start at 5-6 kg per hand.',
+    'Side raises and single-leg balance work: your 10-lb pair (4.5 kg) or lighter.',
+    'Jumps and the tempo "eights" (squat drop, jump lunge, push-up tempo): bodyweight, or the 10-lb pair at most. Speed and control matter more than load here.',
+    'Rest 30-60 s between exercises and about 2 min between rounds.',
+    'Light weeks and the taper: same weights, fewer rounds. Never test a new heavier weight in the last 10 days before a battle.',
+  ];
+  const RUN_OUTSIDE = [
+    'Do the ankle raises and pogo hops first. Wear running shoes.',
+    'Pick a flat, even route, ideally a short loop near home. At night, stay on a lit route.',
+    'Walk briskly for 3 minutes, then jog.',
+    'Ignore speed. The right pace is one where you can speak a full sentence without gasping.',
+    'Cannot finish a sentence? Walk for 1 minute, then jog again. That still counts.',
+    'Finish with a 2-minute walk.',
+  ];
+  const RUN_TREADMILL = [
+    'Set the incline to 1%. That makes it feel like running outside.',
+    'Clip on the safety key. Keep water and a fan close.',
+    'Warm-up: walk 3 minutes at 5 km/h.',
+    'Run: start at 7 km/h. After 5 minutes, try saying a full sentence out loud.',
+    'Easy to talk? Go up by 0.5 km/h. Gasping? Go down by 0.5 km/h. Most people at your stage settle between 6.5 and 8.5 km/h.',
+    'Do not hold the rails. Stand tall and take short, quick steps.',
+    'Cool-down: walk 2 minutes at 4.5-5 km/h.',
+  ];
+
   const sessions = {
     S1: { name: 'Levels', main: 'Jump Squats', focus: 'Krump Old Skul: gallop, buck hop, kicks, stances. Intensity 7-9.', blocks: [
       ['Warm-up', '2 rounds', ['10 Easy Jumping Jacks to Split Jacks', '10 Squats', '10 Shoulder Taps']],
@@ -184,5 +213,5 @@ const PLAN = (() => {
     return seq;
   };
 
-  return { days, weeks, sessions, weekOf, stamina, amrapSets, kcalMode, simSeq, LEVEL_UP, battleDate: '2027-01-30' };
+  return { days, weeks, sessions, weekOf, stamina, amrapSets, kcalMode, simSeq, LEVEL_UP, WEIGHTS, RUN_OUTSIDE, RUN_TREADMILL, battleDate: '2027-01-30' };
 })();
