@@ -383,11 +383,30 @@ function questHtml(q, ro) {
   return `<div class="quest ${q.done ? 'done' : ''} ${ro ? 'ro' : ''}" style="border-left-color:${c.color}">
     <button class="chk" data-act="toggle" data-id="${q.id}" ${ro ? 'disabled' : ''} aria-label="Complete">${q.done ? '✔' : ''}</button>
     <span class="qico">${icon(iconOf(q))}</span><button class="body" data-act="open" data-id="${q.id}"><div class="t">${q.optional ? '<span class="tag opt">optional</span>' : ''}${q.late ? '<span class="tag late">late</span>' : ''}${q.tag ? `<span class="tag">${q.tag}</span>` : ''}${esc(q.title)}</div>
-    ${q.sub ? `<div class="s">${esc(q.sub)}</div>` : ''}</button><div class="xp">+${q.xp}<br>XP</div></div>`;
+    ${q.sub ? `<div class="s">${esc(q.sub)}</div>` : ''}</button>${q.id === 'water' && !ro ? '<button class="btn sm qadd" data-act="water" data-n="1" aria-label="Add one tumbler">+1</button>' : ''}<div class="xp">+${q.xp}<br>XP</div></div>`;
 }
 /* Each tab shows one sub-section at a time. */
-const SUB = { quests: 'today', food: 'add', stats: 'weight', hero: 'hero', settings: 'targets' };
+const SUB = { quests: 'today', food: 'add', stats: 'week', settings: 'targets' };
+const SUB2 = { week: 'week', body: 'weight', hero: 'hero' }; // second row inside each Progress group
+const subnav2 = items => `<div class="subnav two">${items.map(([id, label]) => `<button data-act="sub2" data-id="${id}" class="${SUB2[SUB.stats] === id ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+let WK = null; // week shown in the check-in (index into PLAN.weeks)
 const subnav = items => `<div class="subnav">${items.map(([id, label]) => `<button data-act="sub" data-id="${id}" class="${SUB[TAB] === id ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+
+// Calories, protein and sugar for the day, shown on the Quests tab
+function nutStrip(d) {
+  const t = targets(d), tot = totals(d), lim = S.settings.sugar, isT = d === today(), L = limitState(d);
+  const sCls = L.s.over ? 'danger' : tot.s > lim * .6 ? 'warn' : 'ok';
+  const warn = k => L[k].over && isT ? `<button class="warnico" data-act="warn" data-k="${k}" aria-label="Daily limit exceeded">⚠</button>` : '';
+  return `<div class="box strip"><div class="barwrap">${t.mode === 'free' ? `<div class="dim">${tot.kcal} kcal · free day</div>` : bar('gold' + (L.kcal.over ? ' danger' : ''), tot.kcal, t.kcal, `${tot.kcal} / ${t.kcal} kcal`)}${warn('kcal')}</div>
+    ${bar('', tot.p, t.protein, `${tot.p} / ${t.protein} g protein`)}
+    <div class="barwrap">${bar('sugar ' + sCls, tot.s, lim, `${tot.s} / ${lim} g added sugar`)}${warn('s')}</div>
+    ${(L.kcal.over || L.s.over) && isT ? '<div class="alarm">☠ OVER YOUR LIMIT: HP LOST TODAY. HOLD ⚠ FOR DETAILS</div>' : ''}</div>`;
+}
+function waterModal() {
+  const dy = peek(today()), t = targets(today());
+  modal(`Water · ${Math.round(S.settings.glass / 29.57)} oz tumbler`, `${bar('water big', dy.water, t.water, `${tumblers(dy.water)} / ${tumblers(t.water)} tumblers · ${(dy.water / 1000).toFixed(2)} L`)}
+    <div class="row"><button class="btn grow" data-act="water" data-n="1" data-m="1">+ Full tumbler</button><button class="btn alt" data-act="water" data-n="0.5" data-m="1">+ Half</button><button class="btn alt" data-act="water" data-n="-0.5" data-m="1">−</button></div>`);
+}
 
 function renderQuests() {
   const T = today(), ro = V !== T, bl = S.quests.filter(q => q.backlog);
@@ -404,7 +423,8 @@ function renderQuests() {
     <button class="btn alt sm" data-act="day" data-n="1">▶</button></div>`;
   if (ro) h += `<div class="center"><button class="btn sm" data-act="day" data-n="0">Back to today</button></div>`;
   if (w) { const b = bossState(w); h += `<button class="weekline" data-act="tobosses"><span>Week ${w.n}: ${esc(w.name)}</span><span>${w.icon} ${b.dead ? 'defeated' : `${b.total - b.dmg}/${b.total} HP`}</span></button>`; }
-  h += bar('gold big', dn, req.length, `${dn}/${req.length} daily quests`);
+  if (V === T && parse(T).getDay() === 0 && w) h += `<button class="weekline sun" data-act="tocheckin"><span>Sunday check-in is ready</span><span>▶</span></button>`;
+  h += bar('gold big', dn, req.length, `${dn}/${req.length} daily quests`) + nutStrip(V);
   const seen = new Set();
   for (const g of ['body', 'food', ...S.cats.map(c => c.id)]) {
     const list = qs.filter(q => q.cat === g);
@@ -421,18 +441,8 @@ function renderQuests() {
 function renderFood() {
   const T = today(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar, L = limitState(T);
   const modeNote = t.mode === 'free' ? 'Free day: no calorie target. Still get your protein.' : t.mode === 'maint' ? 'Maintenance day: eat a bit more, mostly rice or other carbs.' : 'Land within 300 under to 100 over your calorie target.';
-  const sCls = L.s.over ? 'danger' : tot.s > lim * .6 ? 'warn' : 'ok';
-  const warn = k => L[k].over ? `<button class="warnico" data-act="warn" data-k="${k}" aria-label="Daily limit exceeded">⚠</button>` : '';
-  let h = `<div class="box">
-    <div class="barwrap">${t.mode === 'free' ? `<div class="big-num">${tot.kcal} kcal</div>` : bar('gold big' + (L.kcal.over ? ' danger' : ''), tot.kcal, t.kcal, `${tot.kcal} / ${t.kcal} kcal`)}${warn('kcal')}</div>
-    ${bar('big', tot.p, t.protein, `${tot.p} / ${t.protein} g protein`)}
-    <div class="barwrap">${bar('big sugar ' + sCls, tot.s, lim, `${tot.s} / ${lim} g added sugar`)}${warn('s')}</div>
-    ${L.kcal.over || L.s.over ? '<div class="alarm">☠ OVER YOUR LIMIT: HP LOST TODAY. HOLD ⚠ FOR DETAILS</div>' : sCls === 'warn' ? '<div class="alarm soft">Careful: sugar is getting close to your limit</div>' : ''}
-    <div class="dim">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg</div>
-    <div class="dim">${modeNote}</div></div>
-  <div class="box"><h3>Water · ${Math.round(st.glass / 29.57)} oz tumbler</h3>
-    ${bar('water big', dy.water, t.water, `${tumblers(dy.water)} / ${tumblers(t.water)} tumblers · ${(dy.water / 1000).toFixed(2)} L`)}
-    <div class="row"><button class="btn grow" data-act="water" data-n="1">+ Full tumbler</button><button class="btn alt" data-act="water" data-n="0.5">+ Half</button><button class="btn alt" data-act="water" data-n="-0.5">−</button></div></div>`;
+  let h = `<div class="box strip"><div>${t.mode === 'free' ? `${tot.kcal} kcal` : `${tot.kcal} / ${t.kcal} kcal`} · ${tot.p} / ${t.protein} g protein · <span class="${L.s.over ? 'sug' : ''}">${tot.s} / ${lim} g sugar</span></div>
+    <div class="dim">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg</div><div class="dim">${modeNote}</div></div>`;
   h += subnav([['add', 'Add food'], ['eaten', `Eaten today (${dy.food.length})`]]);
   if (SUB.food === 'eaten') {
     h += dy.food.length ? `<div class="box"><ul class="plain">${dy.food.map((f, i) => `<li><span class="grow">${esc(f.name)}<br><span class="dim">${f.kcal} kcal · ${f.p} g protein · ${f.s || 0} g sugar</span></span><button class="btn red sm" data-act="uneat" data-i="${i}">X</button></li>`).join('')}</ul></div>` : `<div class="empty">Nothing logged yet.</div>`;
@@ -474,8 +484,9 @@ let CAL = null, PSEL = [];
 function weights() { return Object.keys(S.days).filter(d => S.days[d].weight != null).sort().map(d => [d, S.days[d].weight]); }
 function avg7(ws, d) { const from = addDays(d, -6), xs = ws.filter(w => w[0] >= from && w[0] <= d).map(w => w[1]); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; }
 function renderStats() {
-  const T = today(), st = S.settings, sub = SUB.stats;
-  let h = subnav([['weight', 'Weight'], ['lifts', 'Lifts'], ['sleep', 'Sleep'], ['history', 'History'], ['photos', 'Photos']]);
+  const T = today(), st = S.settings, g = SUB.stats, sub = SUB2[g];
+  let h = subnav([['week', 'Check-in'], ['body', 'Body'], ['hero', 'Hero']])
+    + subnav2(g === 'week' ? [['week', 'This week'], ['history', 'Calendar']] : g === 'body' ? [['weight', 'Weight'], ['lifts', 'Lifts'], ['sleep', 'Sleep'], ['photos', 'Photos']] : [['hero', 'Hero'], ['shop', 'Shop'], ['bosses', 'Bosses']]);
   if (sub === 'weight') {
     const ws = weights(), cur = ws.length ? avg7(ws, ws[ws.length - 1][0]) : null;
     h += `<div class="box"><div class="row"><div class="grow center"><div class="dim">Start</div><div class="big-num">${st.startWeight}</div></div>
@@ -485,7 +496,9 @@ function renderStats() {
       <button class="btn wide mt" data-act="weigh">Log today's weight</button></div>`;
     $('#view').innerHTML = h; drawChart(ws); return;
   }
-  if (sub === 'lifts') { h += liftsHtml(); }
+  if (sub === 'week') { h += weekHtml(); }
+  else if (g === 'hero') { h += heroHtml(sub); }
+  else if (sub === 'lifts') { h += liftsHtml(); }
   else if (sub === 'sleep') {
     const sleeps = Object.keys(S.days).filter(d => S.days[d].sleep).sort().slice(-7).map(d => [d, S.days[d].sleep]);
     const sAvg = sleeps.length ? (sleeps.reduce((a, s) => a + s[1].h, 0) / sleeps.length).toFixed(1) : null;
@@ -515,9 +528,9 @@ function renderStats() {
   if (sub === 'photos') loadPhotos();
 }
 
-function renderHero() {
-  const L = levelInfo(S.xp), sub = SUB.hero;
-  let h = subnav([['hero', 'Hero'], ['shop', 'Shop'], ['bosses', 'Bosses']]);
+function heroHtml(sub) {
+  const L = levelInfo(S.xp);
+  let h = '';
   if (sub === 'shop') {
     h += `<div class="box"><div class="big-num">🪙 ${S.gold} gold</div><div class="dim">Earn gold from quests. Spend it on rewards you set for yourself.</div>
       <ul class="plain mt">${S.rewards.map(r => `<li><span class="grow">${esc(r.name)}</span><button class="btn gold sm" data-act="buy" data-id="${r.id}" ${S.gold < r.cost ? 'disabled' : ''}>🪙 ${r.cost}</button><button class="btn red sm" data-act="delreward" data-id="${r.id}">X</button></li>`).join('') || '<li class="dim">No rewards yet.</li>'}</ul></div>
@@ -535,7 +548,52 @@ function renderHero() {
       <div class="box"><ul class="plain"><li><span class="grow">Total XP</span><span>${S.xp}</span></li><li><span class="grow">Gold</span><span>🪙 ${S.gold}</span></li>
       <li><span class="grow">Quests done</span><span>${S.count}</span></li><li><span class="grow">Streak</span><span>🔥 ${S.streak} days</span></li><li><span class="grow">Best streak</span><span>${S.best} days</span></li></ul></div>`;
   }
-  $('#view').innerHTML = h;
+  return h;
+}
+
+// Sunday check-in: one plan week summed up, with a call on whether to change calories
+function weekStats(w) {
+  const T = today(), ds = [];
+  for (let d = w.from; d <= w.to && d <= T; d = addDays(d, 1)) ds.push(d);
+  const r = { ds, wts: [], logged: 0, pHit: 0, kHit: 0, kDays: 0, over: 0, water: 0, sleep: [], tDone: 0, tAll: 0, maint: 0 };
+  for (const d of ds) {
+    const dy = peek(d), t = targets(d), tot = totals(d);
+    if (dy.weight != null) r.wts.push(dy.weight);
+    if (dy.food.length) r.logged++;
+    if (tot.p >= t.protein) r.pHit++;
+    if (t.mode !== 'deficit') r.maint++;
+    if (t.mode !== 'free') { r.kDays++; if (dy.food.length && tot.kcal >= t.kcal - 300 && tot.kcal <= t.kcal + 100) r.kHit++; if (tot.kcal > t.kcal + 100) r.over++; }
+    if (dy.water >= t.water) r.water++;
+    if (dy.sleep) r.sleep.push(dy.sleep.h);
+    for (const it of trainItems(d)) { if (it.optional) continue; r.tAll++; if (dy.done[it.id]) r.tDone++; }
+  }
+  const mean = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  r.wAvg = mean(r.wts); r.sAvg = mean(r.sleep);
+  return r;
+}
+function weekHtml() {
+  const cur = PLAN.weekOf(today());
+  if (!cur) return '<div class="empty">The check-in covers the weeks of your plan.</div>';
+  const ci = PLAN.weeks.indexOf(cur); if (WK == null || WK > ci) WK = ci;
+  const w = PLAN.weeks[WK], r = weekStats(w), p = WK > 0 ? weekStats(PLAN.weeks[WK - 1]) : null, n = r.ds.length;
+  const diff = r.wAvg != null && p && p.wAvg != null ? r.wAvg - p.wAvg : null;
+  let call, adj = 0;
+  if (r.wts.length < 3 || !p || p.wts.length < 3) call = 'Not enough weigh-ins to judge yet. You need 3 or more in this week and in the week before.';
+  else if (r.maint > n / 2) call = 'Mostly maintenance days this week: a steady weight is the goal. No change.';
+  else if (diff > -0.2) { call = r.logged >= 5 ? 'Losing slower than the plan (0.3 to 0.5 kg a week). Lower calories by 100.' : 'Losing slower than the plan, but food was logged on fewer than 5 days. Log every day next week before changing calories.'; if (r.logged >= 5) adj = -100; }
+  else if (diff < -0.7) { call = 'Losing faster than the plan. That costs muscle and energy for labbing. Add 100 calories.'; adj = 100; }
+  else call = 'On track: 0.3 to 0.5 kg a week is the target. Keep calories where they are.';
+  const row = (l, v) => `<li><span class="grow">${l}</span><span>${v}</span></li>`;
+  return `<div class="daynav"><button class="btn alt sm" data-act="wk" data-n="-1" ${WK <= 0 ? 'disabled' : ''}>◀</button>
+    <div class="d">WEEK ${w.n}${WK === ci ? ' · SO FAR' : ''}<small>${nice(w.from).slice(5)} to ${nice(w.to).slice(5)}</small></div>
+    <button class="btn alt sm" data-act="wk" data-n="1" ${WK >= ci ? 'disabled' : ''}>▶</button></div>
+  <div class="box"><h3>Weight</h3><div class="row"><div class="grow center"><div class="dim">Week before</div><div class="big-num">${p && p.wAvg != null ? p.wAvg.toFixed(1) : '--'}</div></div>
+    <div class="grow center"><div class="dim">This week</div><div class="big-num" style="color:var(--green2)">${r.wAvg != null ? r.wAvg.toFixed(1) : '--'}</div></div>
+    <div class="grow center"><div class="dim">Change</div><div class="big-num" style="color:var(--gold)">${diff != null ? (diff > 0 ? '+' : '') + diff.toFixed(1) : '--'}</div></div></div>
+    <div class="dim">Averages of your weigh-ins, in kg. ${r.wts.length} of ${n} days weighed.</div>
+    <div class="note mt">${call}</div>${adj && WK === ci ? `<button class="btn wide" data-act="kcaladj" data-n="${adj}">Set calories to ${S.settings.kcal + adj}</button>` : ''}</div>
+  <div class="box"><h3>Days hit, out of ${n}</h3><ul class="plain">${row('Training done', `${r.tDone} / ${r.tAll}`)}${row('Protein target', `${r.pHit} / ${n}`)}${row('Calories in range', `${r.kHit} / ${r.kDays}`)}${row('Over the calorie limit', r.over)}
+    ${row('Water target', `${r.water} / ${n}`)}${row('Food logged', `${r.logged} / ${n}`)}${row('Average sleep', r.sAvg != null ? `${r.sAvg.toFixed(1)} h (${r.sleep.length} logged)` : '--')}</ul></div>`;
 }
 
 function renderSettings() {
@@ -569,7 +627,7 @@ function render() {
   renderHud();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
   const v = $('#view'), top = v.scrollTop;
-  ({ quests: renderQuests, food: renderFood, stats: renderStats, hero: renderHero, settings: renderSettings })[TAB]();
+  ({ quests: renderQuests, food: renderFood, stats: renderStats, settings: renderSettings })[TAB]();
   v.scrollTop = top;
 }
 
@@ -607,6 +665,7 @@ function openQuest(id) {
   if (V !== today()) return toast('You can only log for today', true);
   if (q.open === 'weigh') return weighModal();
   if (q.open === 'sleep') return sleepModal();
+  if (q.id === 'water') return waterModal();
   if (q.open === 'food') { TAB = 'food'; SUB.food = 'add'; render(); }
 }
 function weighModal() {
@@ -817,7 +876,11 @@ const ACT = {
   close: closeModal,
   sub(el) { SUB[TAB] = el.dataset.id; render(); $('#view').scrollTop = 0; },
   settings() { TAB = 'settings'; render(); $('#view').scrollTop = 0; },
-  tobosses() { TAB = 'hero'; SUB.hero = 'bosses'; render(); $('#view').scrollTop = 0; },
+  tobosses() { TAB = 'stats'; SUB.stats = 'hero'; SUB2.hero = 'bosses'; render(); $('#view').scrollTop = 0; },
+  tocheckin() { TAB = 'stats'; SUB.stats = 'week'; SUB2.week = 'week'; WK = null; render(); $('#view').scrollTop = 0; },
+  sub2(el) { SUB2[SUB.stats] = el.dataset.id; render(); $('#view').scrollTop = 0; },
+  wk(el) { WK += +el.dataset.n; render(); },
+  kcaladj(el) { const v = S.settings.kcal + +el.dataset.n; if (!confirm(`Change your daily calorie target to ${v}?`)) return; S.settings.kcal = v; toast(`CALORIES SET TO ${v}`); afterChange(); },
   toggle(el) { if (el.dataset.close) closeModal(); toggle(el.dataset.id); },
   open(el) { openQuest(el.dataset.id); },
   day(el) { const n = +el.dataset.n; V = n ? addDays(V, n) : today(); render(); $('#view').scrollTop = 0; },
@@ -837,7 +900,7 @@ const ACT = {
     let h = (m(wake) - m(bed)) / 60; if (h <= 0) h += 24;
     day(today()).sleep = { bed, wake, h: Math.round(h * 10) / 10 }; closeModal(); afterChange();
   },
-  water(el) { const dy = day(today()); dy.water = Math.max(0, Math.round(dy.water + +el.dataset.n * S.settings.glass)); if (+el.dataset.n > 0) sfx('coin'); afterChange(); },
+  water(el) { const dy = day(today()); dy.water = Math.max(0, Math.round(dy.water + +el.dataset.n * S.settings.glass)); if (+el.dataset.n > 0) sfx('coin'); afterChange(); if (el.dataset.m) waterModal(); },
   eat(el) { foodModal(el.dataset.id); },
   serv(el) { $('#fServ').value = el.dataset.n; foodNums(el.dataset.id); },
   addfood(el) {

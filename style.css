@@ -230,3 +230,14 @@ ul.dots li::marker { color: var(--sun); }
 .bar.danger { border-color: var(--hp); box-shadow: 0 0 0 2px var(--hp), 0 0 12px var(--hp); }
 .bar.gold.danger > i { background: repeating-linear-gradient(45deg, #ff4b3a 0 8px, #8e1408 8px 16px); }
 .btn.plus { min-width: 34px; font-size: 18px; line-height: 1; padding: 4px 8px; }
+
+/* compact strips, second-row subnav, water + button */
+.box.strip { padding: 8px 10px; margin-bottom: 10px; }
+.box.strip .bar { margin-bottom: 6px; }
+.box.strip .bar > em { line-height: 9px; }
+.box.strip .warnico { top: -8px; }
+.box.strip .alarm { margin: 2px 0 0; }
+.subnav.two { margin-top: -6px; background: none; border-style: dashed; box-shadow: none; }
+.subnav.two button.on { background: var(--slot2); color: var(--sun); box-shadow: inset 0 -3px 0 var(--sun); }
+.btn.qadd { align-self: center; margin-right: 6px; padding: 6px 8px; }
+.weekline.sun span:first-child { color: var(--sun); }
