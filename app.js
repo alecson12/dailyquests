@@ -410,7 +410,7 @@ function waterModal() {
 
 function renderQuests() {
   const T = today(), ro = V !== T, bl = S.quests.filter(q => q.backlog);
-  let h = subnav([['today', 'Daily quests'], ['backlog', `Backlog (${bl.length})`]]);
+  let h = nutStrip(SUB.quests === 'backlog' ? T : V) + subnav([['today', 'Daily quests'], ['backlog', `Backlog (${bl.length})`]]);
   if (SUB.quests === 'backlog') {
     h += bl.length ? `<div class="box"><ul class="plain">${bl.map(q => `<li><span class="grow" data-act="editq" data-id="${q.id}"><span class="tag" style="background:${catOf(q.cat).color};color:#000">${esc(catOf(q.cat).name)}</span>${esc(q.title)}</span><button class="btn sm" data-act="pull" data-id="${q.id}">To today</button></li>`).join('')}</ul></div>`
       : `<div class="empty">Tasks with no date wait here until you pull one into today.</div>`;
@@ -424,7 +424,7 @@ function renderQuests() {
   if (ro) h += `<div class="center"><button class="btn sm" data-act="day" data-n="0">Back to today</button></div>`;
   if (w) { const b = bossState(w); h += `<button class="weekline" data-act="tobosses"><span>Week ${w.n}: ${esc(w.name)}</span><span>${w.icon} ${b.dead ? 'defeated' : `${b.total - b.dmg}/${b.total} HP`}</span></button>`; }
   if (V === T && parse(T).getDay() === 0 && w) h += `<button class="weekline sun" data-act="tocheckin"><span>Sunday check-in is ready</span><span>▶</span></button>`;
-  h += bar('gold big', dn, req.length, `${dn}/${req.length} daily quests`) + nutStrip(V);
+  h += bar('gold big', dn, req.length, `${dn}/${req.length} daily quests`);
   const seen = new Set();
   for (const g of ['body', 'food', ...S.cats.map(c => c.id)]) {
     const list = qs.filter(q => q.cat === g);
@@ -441,8 +441,7 @@ function renderQuests() {
 function renderFood() {
   const T = today(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar, L = limitState(T);
   const modeNote = t.mode === 'free' ? 'Free day: no calorie target. Still get your protein.' : t.mode === 'maint' ? 'Maintenance day: eat a bit more, mostly rice or other carbs.' : 'Land within 300 under to 100 over your calorie target.';
-  let h = `<div class="box strip"><div>${t.mode === 'free' ? `${tot.kcal} kcal` : `${tot.kcal} / ${t.kcal} kcal`} · ${tot.p} / ${t.protein} g protein · <span class="${L.s.over ? 'sug' : ''}">${tot.s} / ${lim} g sugar</span></div>
-    <div class="dim">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg</div><div class="dim">${modeNote}</div></div>`;
+  let h = nutStrip(T) + `<div class="dim" style="margin:-4px 4px 10px">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg · ${modeNote}</div>`;
   h += subnav([['add', 'Add food'], ['eaten', `Eaten today (${dy.food.length})`]]);
   if (SUB.food === 'eaten') {
     h += dy.food.length ? `<div class="box"><ul class="plain">${dy.food.map((f, i) => `<li><span class="grow">${esc(f.name)}<br><span class="dim">${f.kcal} kcal · ${f.p} g protein · ${f.s || 0} g sugar</span></span><button class="btn red sm" data-act="uneat" data-i="${i}">X</button></li>`).join('')}</ul></div>` : `<div class="empty">Nothing logged yet.</div>`;
@@ -934,7 +933,7 @@ const ACT = {
   delfood(el) { if (!confirm('Delete this food from your list?')) return; S.foods = S.foods.filter(f => f.id !== el.dataset.id); save(); closeModal(); render(); },
   uneat(el) { day(today()).food.splice(+el.dataset.i, 1); afterChange(); },
   customfood() {
-    modal('New food', `<label>Name</label><input id="fName" placeholder="Chicken adobo">
+    modal('New food', `<label>Name</label><input id="fName" placeholder="200 g chicken adobo">
       <div class="box mt"><h3>Look it up</h3>
         <button class="btn wide" data-act="gsearch">1. Search Google</button>
         <div class="dim mt">Copy Google's answer, come back here, then:</div>
@@ -944,12 +943,12 @@ const ACT = {
       <div class="row"><div class="grow"><label>Calories</label><input id="n_kcal" type="number" inputmode="decimal"></div><div class="grow"><label>Protein (g)</label><input id="n_p" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Carbs (g)</label><input id="n_c" type="number" inputmode="decimal"></div><div class="grow"><label>Fat (g)</label><input id="n_f" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Added sugar (g)</label><input id="n_s" type="number" inputmode="decimal"></div><div class="grow"><label>Sodium (mg)</label><input id="n_na" type="number" inputmode="decimal"></div></div>
-      <div class="dim mt">Check the numbers before saving. Left unticked, they count as one serving and it is added to today.</div>
+      <div class="dim mt">Check the numbers before saving. Left unticked, they count as the amount you searched and it is added to today.</div>
       <button class="btn wide mt" data-act="savefood">Save food</button>`);
   },
   gsearch() {
     const n = $('#fName').value.trim(); if (!n) return toast('Type the food name first', true);
-    window.open('https://www.google.com/search?q=' + encodeURIComponent(n + ' nutrition facts per 100 g: calories, protein, carbs, fat, sugar, sodium'), '_blank', 'noopener');
+    window.open('https://www.google.com/search?q=' + encodeURIComponent(n + ' nutrition facts: calories, protein, carbs, fat, sugar, sodium'), '_blank', 'noopener');
   },
   async pastenut() {
     let t = '';
@@ -961,8 +960,9 @@ const ACT = {
     const r = parseNut($('#fText').value), keys = Object.keys(r.v);
     if (!keys.length) return toast('No nutrition numbers found in that text', true);
     keys.forEach(k => { $('#n_' + k).value = r.v[k]; });
-    if (r.per100) $('#fGram').checked = true;
-    sfx('coin'); toast(`FILLED ${keys.length} OF 6 NUMBERS${r.per100 ? ' · PER 100 G' : ''}`);
+    const per100 = r.per100 && !/[0-9]/.test($('#fName').value); // an amount in the name means the numbers are for that amount
+    if (per100) $('#fGram').checked = true;
+    sfx('coin'); toast(`FILLED ${keys.length} OF 6 NUMBERS${per100 ? ' · PER 100 G' : ''}`);
   },
   savefood() {
     const e = { name: $('#fName').value.trim() || 'Food' }, gram = $('#fGram').checked;
