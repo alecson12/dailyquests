@@ -222,3 +222,11 @@ ul.dots li::marker { color: var(--sun); }
 .quest.done .qi { opacity: .45; filter: grayscale(.6); }
 .quest .chk { width: 40px; }
 .quest { min-height: 60px; }
+
+/* limit warnings */
+.barwrap { position: relative; }
+.barwrap:has(.warnico) .bar { margin-right: 34px; }
+.warnico { position: absolute; right: 0; top: -3px; width: 28px; height: 28px; padding: 0; border: 2px solid var(--hp); background: #3a0d0a; color: #ffd676; font-size: 17px; line-height: 22px; cursor: pointer; animation: pulse .6s steps(2) infinite; -webkit-touch-callout: none; user-select: none; }
+.bar.danger { border-color: var(--hp); box-shadow: 0 0 0 2px var(--hp), 0 0 12px var(--hp); }
+.bar.gold.danger > i { background: repeating-linear-gradient(45deg, #ff4b3a 0 8px, #8e1408 8px 16px); }
+.btn.plus { min-width: 34px; font-size: 18px; line-height: 1; padding: 4px 8px; }

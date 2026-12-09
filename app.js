@@ -42,13 +42,16 @@ const GRAM_FOODS = [
 ].map(([name, kcal, p, c, f, s, na]) => ({ id: uid(), name, kcal, p, c, f, s, na, g: true }));
 // per-serving defaults that the weighed versions replace
 const DROPPED = ['Rice, 1 cup cooked', 'Chicken breast, 100 g', 'Tofu, 100 g'];
+// The list starts short on purpose: the two foods eaten at almost every meal. Everything else is added with +.
+const KEEP_FOODS = ['White rice, cooked', 'Egg, 1 boiled'];
+const STARTER_FOODS = () => [...GRAM_FOODS, ...DEFAULT_FOODS].filter(f => KEEP_FOODS.includes(f.name)).map(f => ({ ...f }));
 const NUT = [['kcal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs', 'g'], ['f', 'Fat', 'g'], ['s', 'Added sugar', 'g'], ['na', 'Sodium', 'mg']];
 
 function fresh() {
   return {
-    v: 3, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
+    v: 4, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
     startDay: null, lastDay: null, days: {}, overrides: {}, bosses: {}, report: null,
-    foods: [...GRAM_FOODS, ...DEFAULT_FOODS.filter(f => !DROPPED.includes(f.name))],
+    foods: STARTER_FOODS(), wlog: {},
     cats: [
       { id: 'life', name: 'Life', color: '#ff9f43' }, { id: 'design', name: 'Design', color: '#ff6bd6' },
       { id: 'social', name: 'Social Media', color: '#4ab8ff' }, { id: 'work', name: 'Work', color: '#b6e04a' },
@@ -90,6 +93,11 @@ function migrate(s) {
     s.foods = [...GRAM_FOODS.filter(g => !s.foods.some(x => x.name === g.name)), ...s.foods.filter(f => !DROPPED.includes(f.name))];
     for (const d in s.days) { if (s.days[d].sugarHit && d === s.lastDay) s.hp = Math.min(MAXHP, s.hp + 10); s.days[d].food = []; s.days[d].sugarHit = false; }
     s.settings.dayStart = 14; s.v = 3;
+  }
+  if (s.v < 4) { // v4: food list cut down to white rice and boiled egg, at the user's request
+    const kept = s.foods.filter(f => KEEP_FOODS.includes(f.name));
+    s.foods = KEEP_FOODS.map(n => kept.find(f => f.name === n) || STARTER_FOODS().find(f => f.name === n)).filter(Boolean);
+    s.v = 4;
   }
   return s;
 }
@@ -167,14 +175,23 @@ function subState(q, d) {
 }
 
 const tumblers = ml => +(ml / S.settings.glass).toFixed(2);
-// Going over the added-sugar limit costs 10 HP for the day; dropping back under gives it back.
-function checkSugar() {
-  const T = today(), dy = day(T), over = totals(T).s > S.settings.sugar;
-  if (over && !dy.sugarHit) {
-    dy.sugarHit = true; const rep = []; hurt(10, rep);
-    sfx('hurt'); toast('SUGAR OVERLOAD! -10 HP', true); rep.forEach(r => toast(r, true));
-    document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 450);
-  } else if (!over && dy.sugarHit) { dy.sugarHit = false; S.hp = Math.min(MAXHP, S.hp + 10); }
+// Going over the calorie or added-sugar limit costs 10 HP each for the day; dropping back under gives it back.
+function limitState(d) {
+  const t = targets(d), tot = totals(d);
+  return {
+    kcal: { over: t.mode !== 'free' && tot.kcal > t.kcal + 100, now: tot.kcal, max: t.kcal + 100, unit: 'kcal', name: 'calories', flag: 'kcalHit' },
+    s: { over: tot.s > S.settings.sugar, now: tot.s, max: S.settings.sugar, unit: 'g', name: 'added sugar', flag: 'sugarHit' },
+  };
+}
+function checkLimits() {
+  const T = today(), dy = day(T);
+  for (const L of Object.values(limitState(T))) {
+    if (L.over && !dy[L.flag]) {
+      dy[L.flag] = true; const rep = []; hurt(10, rep);
+      sfx('hurt'); toast(`OVER YOUR ${L.name.toUpperCase()} LIMIT! -10 HP`, true); rep.forEach(r => toast(r, true));
+      document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 450);
+    } else if (!L.over && dy[L.flag]) { dy[L.flag] = false; S.hp = Math.min(MAXHP, S.hp + 10); }
+  }
 }
 
 function toggle(id) {
@@ -218,7 +235,7 @@ function checkBoss() {
   if (dead && !S.bosses[w.n]) { S.bosses[w.n] = true; gain(r, r); toast(`BOSS DEFEATED: ${w.boss}! +${r} XP`); sfx('level'); burst(80); }
   else if (!dead && S.bosses[w.n]) { delete S.bosses[w.n]; gain(-r, -r); }
 }
-function afterChange() { syncAuto(); checkSugar(); checkPerfect(); checkBoss(); save(); render(); }
+function afterChange() { syncAuto(); checkLimits(); checkPerfect(); checkBoss(); save(); render(); }
 
 /* ================= day rollover and penalties ================= */
 function hurt(n, rep) {
@@ -402,14 +419,15 @@ function renderQuests() {
 }
 
 function renderFood() {
-  const T = today(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar;
+  const T = today(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar, L = limitState(T);
   const modeNote = t.mode === 'free' ? 'Free day: no calorie target. Still get your protein.' : t.mode === 'maint' ? 'Maintenance day: eat a bit more, mostly rice or other carbs.' : 'Land within 300 under to 100 over your calorie target.';
-  const sCls = tot.s > lim ? 'danger' : tot.s > lim * .6 ? 'warn' : 'ok';
+  const sCls = L.s.over ? 'danger' : tot.s > lim * .6 ? 'warn' : 'ok';
+  const warn = k => L[k].over ? `<button class="warnico" data-act="warn" data-k="${k}" aria-label="Daily limit exceeded">⚠</button>` : '';
   let h = `<div class="box">
-    ${t.mode === 'free' ? `<div class="big-num">${tot.kcal} kcal</div>` : bar('gold big', tot.kcal, t.kcal, `${tot.kcal} / ${t.kcal} kcal`)}
+    <div class="barwrap">${t.mode === 'free' ? `<div class="big-num">${tot.kcal} kcal</div>` : bar('gold big' + (L.kcal.over ? ' danger' : ''), tot.kcal, t.kcal, `${tot.kcal} / ${t.kcal} kcal`)}${warn('kcal')}</div>
     ${bar('big', tot.p, t.protein, `${tot.p} / ${t.protein} g protein`)}
-    ${bar('big sugar ' + sCls, tot.s, lim, `${tot.s} / ${lim} g added sugar`)}
-    ${tot.s > lim ? '<div class="alarm">☠ SUGAR OVERLOAD: -10 HP TODAY</div>' : sCls === 'warn' ? '<div class="alarm soft">Careful: sugar is getting close to your limit</div>' : ''}
+    <div class="barwrap">${bar('big sugar ' + sCls, tot.s, lim, `${tot.s} / ${lim} g added sugar`)}${warn('s')}</div>
+    ${L.kcal.over || L.s.over ? '<div class="alarm">☠ OVER YOUR LIMIT: HP LOST TODAY. HOLD ⚠ FOR DETAILS</div>' : sCls === 'warn' ? '<div class="alarm soft">Careful: sugar is getting close to your limit</div>' : ''}
     <div class="dim">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg</div>
     <div class="dim">${modeNote}</div></div>
   <div class="box"><h3>Water · ${Math.round(st.glass / 29.57)} oz tumbler</h3>
@@ -420,17 +438,14 @@ function renderFood() {
     h += dy.food.length ? `<div class="box"><ul class="plain">${dy.food.map((f, i) => `<li><span class="grow">${esc(f.name)}<br><span class="dim">${f.kcal} kcal · ${f.p} g protein · ${f.s || 0} g sugar</span></span><button class="btn red sm" data-act="uneat" data-i="${i}">X</button></li>`).join('')}</ul></div>` : `<div class="empty">Nothing logged yet.</div>`;
     if (dy.food.length) h += `<button class="btn red wide" data-act="clearfood">Clear today's food log</button>`;
   } else {
-    h += `${foodGrid()}
-      <button class="btn wide mt" data-act="customfood">+ New food</button>
-      <div class="dim mt">Weighed foods have fixed values per 100 g: type the grams and the app does the maths. Numbers are estimates.</div>`;
+    h += `<div class="row" style="margin:0 4px 8px"><h2 class="grow" style="margin:0">My foods</h2><button class="btn sm plus" data-act="customfood" aria-label="Add a new food">+</button></div>` + foodGrid()
+      + `<div class="dim mt">Tap a food to add it. Tap + to save a new food from its label.</div>`;
   }
   $('#view').innerHTML = h;
 }
 function foodGrid() {
   const btn = f => `<button data-act="eat" data-id="${f.id}">${esc(f.name)}<small>${f.kcal} kcal · ${f.p} g protein${f.g ? ' per 100 g' : ''}${f.s >= 8 ? ` · <b class="sug">${f.s} g sugar</b>` : ''}</small></button>`;
-  const g = S.foods.filter(f => f.g), s = S.foods.filter(f => !f.g);
-  return (g.length ? `<h2>By weight: enter grams</h2><div class="foods">${g.map(btn).join('')}</div>` : '')
-    + (s.length ? `<h2>By serving</h2><div class="foods">${s.map(btn).join('')}</div>` : '');
+  return S.foods.length ? `<div class="foods">${S.foods.map(btn).join('')}</div>` : '<div class="empty">No foods saved. Tap + to add one.</div>';
 }
 function foodModal(id) {
   const f = S.foods.find(x => x.id === id); if (!f) return;
@@ -460,7 +475,7 @@ function weights() { return Object.keys(S.days).filter(d => S.days[d].weight != 
 function avg7(ws, d) { const from = addDays(d, -6), xs = ws.filter(w => w[0] >= from && w[0] <= d).map(w => w[1]); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; }
 function renderStats() {
   const T = today(), st = S.settings, sub = SUB.stats;
-  let h = subnav([['weight', 'Weight'], ['sleep', 'Sleep'], ['history', 'History'], ['photos', 'Photos']]);
+  let h = subnav([['weight', 'Weight'], ['lifts', 'Lifts'], ['sleep', 'Sleep'], ['history', 'History'], ['photos', 'Photos']]);
   if (sub === 'weight') {
     const ws = weights(), cur = ws.length ? avg7(ws, ws[ws.length - 1][0]) : null;
     h += `<div class="box"><div class="row"><div class="grow center"><div class="dim">Start</div><div class="big-num">${st.startWeight}</div></div>
@@ -470,7 +485,8 @@ function renderStats() {
       <button class="btn wide mt" data-act="weigh">Log today's weight</button></div>`;
     $('#view').innerHTML = h; drawChart(ws); return;
   }
-  if (sub === 'sleep') {
+  if (sub === 'lifts') { h += liftsHtml(); }
+  else if (sub === 'sleep') {
     const sleeps = Object.keys(S.days).filter(d => S.days[d].sleep).sort().slice(-7).map(d => [d, S.days[d].sleep]);
     const sAvg = sleeps.length ? (sleeps.reduce((a, s) => a + s[1].h, 0) / sleeps.length).toFixed(1) : null;
     h += `<div class="box">${sleeps.length ? `<div class="dim">Average of the last ${sleeps.length} logged</div><div class="big-num">${sAvg} h</div><ul class="plain mt">${sleeps.reverse().map(([d, s]) => `<li><span class="grow">${nice(d)}</span><span>${s.bed} to ${s.wake} · ${s.h} h</span></li>`).join('')}</ul>` : '<div class="dim">No sleep logged yet.</div>'}
@@ -640,10 +656,37 @@ function trainModal(q) {
   h += `<div class="row wrap mt">`;
   if (TSEQ) h += `<button class="btn gold" data-act="timer" data-title="${esc(title)}">▶ Start timer</button>`;
   if (V === T) h += `<button class="btn" data-act="toggle" data-id="${q.id}" data-close="1">${q.done ? 'Mark not done' : '✔ Complete quest'}</button>`;
+  if (it.k === 'cond' && V <= T) h += `<button class="btn alt" data-act="wlog" data-s="${it.s}" data-d="${V}">${S.wlog[V] ? 'Edit weights log' : 'Log weights'}</button>`;
   if (V >= T) h += `<button class="btn alt" data-act="movemenu">Move day</button>`;
   h += `</div><div id="moveBox"></div>`;
   modal(title, h);
 }
+// Exercises worth logging: the stability and strength blocks, plus the AMRAP moves in S7
+function liftList(s) {
+  const ses = PLAN.sessions[s], out = [];
+  ses.blocks.forEach(([name, , items]) => { if (name === 'Stability' || name === 'Strength') out.push(...items); });
+  if (ses.amrap) out.push('DB Devil Press Cleans (AMRAP)', 'DB Push Press (AMRAP)');
+  return out;
+}
+function lastLift(name, before) {
+  for (const d of Object.keys(S.wlog).sort().reverse()) { if (d < before && S.wlog[d].w[name] != null) return [d, S.wlog[d].w[name]]; }
+  return null;
+}
+function wlogModal(s, d) {
+  const cur = S.wlog[d] || { w: {}, note: '' }, list = liftList(s);
+  modal(`Weights log: ${s}`, `<div class="dim">Weight per hand in kg. Leave bodyweight moves blank. ${nice(d)}.</div>
+    ${list.map((x, i) => { const last = lastLift(x, d); return `<div class="row mt"><span class="grow">${esc(x)}<br><span class="dim">${last ? `Last: ${last[1]} kg on ${nice(last[0]).slice(5)}` : 'No earlier log'}</span></span>
+      <input id="w_${i}" type="number" inputmode="decimal" step="0.5" min="0" placeholder="kg" value="${cur.w[x] ?? ''}" style="width:86px"></div>`; }).join('')}
+    <label>Notes: how it felt, reps left in the tank</label><textarea id="w_note" rows="2">${esc(cur.note || '')}</textarea>
+    <button class="btn wide mt" data-act="savewlog" data-s="${s}" data-d="${d}">Save log</button>`);
+}
+function liftsHtml() {
+  const ds = Object.keys(S.wlog).sort().reverse();
+  if (!ds.length) return '<div class="empty">No weights logged yet. Open a conditioning workout and tap "Log weights".</div>';
+  return ds.map(d => { const g = S.wlog[d], ws = Object.entries(g.w);
+    return `<div class="box"><h3>${nice(d)} · ${esc(g.s)}: ${esc(PLAN.sessions[g.s]?.name || '')}</h3><ul class="plain">${ws.map(([n, kg]) => `<li><span class="grow">${esc(n)}</span><span>${kg} kg</span></li>`).join('') || '<li class="dim">No weights entered.</li>'}</ul>${g.note ? `<div class="note">${esc(g.note)}</div>` : ''}</div>`; }).join('');
+}
+
 function questModal(q, backlog) {
   const T = today(), e = q || { title: '', notes: '', cat: S.cats[0]?.id || 'life', diff: 'm', rep: '', date: T, deadline: '', subs: [], days: [], backlog: !!backlog };
   const type = e.backlog ? 'backlog' : e.rep || 'once', st = q ? subState(q, T) : [];
@@ -855,6 +898,18 @@ const ACT = {
   tskip() { if (TM) { TM.paused = null; $('#tPause').textContent = 'Pause'; TM.end = Date.now(); tick(); } },
   tstop() { stopTimer(); },
   runmode(el) { S.settings.runMode = el.dataset.m; save(); openQuest(el.dataset.id); },
+  wlog(el) { wlogModal(el.dataset.s, el.dataset.d); },
+  savewlog(el) {
+    const { s, d } = el.dataset, w = {};
+    liftList(s).forEach((x, i) => { const v = $('#w_' + i).value; if (v !== '' && num(v, -1) >= 0) w[x] = num(v); });
+    S.wlog[d] = { s, w, note: $('#w_note').value.trim() }; save(); closeModal(); sfx('coin'); toast('WEIGHTS LOGGED'); render();
+  },
+  warn(el) {
+    const L = limitState(today())[el.dataset.k]; if (!L) return;
+    modal('Daily limit exceeded', `<div class="note">You are over your daily ${L.name} limit: <b>${L.now} ${L.unit}</b> against a limit of <b>${L.max} ${L.unit}</b>.</div>
+      <div>This cost you 10 HP today.</div><div class="dim mt">${el.dataset.k === 'kcal' ? 'Your calorie quest only counts when you land between 300 under and 100 over your target.' : 'Sugary drinks are the usual cause. Swap the next one for water or a zero-sugar drink.'} Logged something by mistake? Delete it under "Eaten today" and the HP comes back.</div>
+      <button class="btn wide mt" data-act="close">Got it</button>`);
+  },
   movemenu() {
     const T = today(); let opts = '';
     for (let i = 0; i <= 7; i++) { const d = addDays(T, i); if (d !== V) opts += `<option value="${d}">${nice(d)}: ${esc(trainItems(d).map(x => x.title).join(' + ') || 'nothing planned')}</option>`; }
@@ -895,6 +950,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el);
 });
+document.addEventListener('contextmenu', e => { const w = e.target.closest('.warnico'); if (w) { e.preventDefault(); ACT.warn(w); } });
 document.addEventListener('change', e => {
   const el = e.target, st = S.settings;
   if (el.id === 'qType') return qTypeUi();
