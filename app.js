@@ -76,7 +76,11 @@ function fresh() {
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return migrate(JSON.parse(raw));
+    if (raw) {
+      const o = JSON.parse(raw);
+      if ((o.v || 1) < 4) { try { localStorage.setItem(KEY + '.before-update', raw); } catch (e) { /* storage full */ } }
+      return migrate(o);
+    }
   } catch (e) { console.error(e); }
   return fresh();
 }
@@ -91,7 +95,7 @@ function migrate(s) {
   }
   if (s.v < 3) { // v3: weighed foods; food logs cleared once and day reset moved to 14:00, both at the user's request
     s.foods = [...GRAM_FOODS.filter(g => !s.foods.some(x => x.name === g.name)), ...s.foods.filter(f => !DROPPED.includes(f.name))];
-    for (const d in s.days) { if (s.days[d].sugarHit && d === s.lastDay) s.hp = Math.min(MAXHP, s.hp + 10); s.days[d].food = []; s.days[d].sugarHit = false; }
+    
     s.settings.dayStart = 14; s.v = 3;
   }
   if (s.v < 4) { // v4: food list cut down to white rice and boiled egg, at the user's request
@@ -264,6 +268,7 @@ function rollover() {
   const T = today();
   if (!S.lastDay) { S.startDay = S.lastDay = T; save(); return; }
   if (S.lastDay >= T) return;
+  try { const prev = localStorage.getItem(KEY + '.snap1'); if (prev) localStorage.setItem(KEY + '.snap2', prev); localStorage.setItem(KEY + '.snap1', JSON.stringify(S)); } catch (e) { /* storage full */ }
   const rep = [];
   for (let d = S.lastDay; d < T; d = addDays(d, 1)) {
     if (diffDays(d, T) <= 3) finalize(d, rep); else S.streak = 0;
@@ -631,6 +636,8 @@ function renderSettings() {
     h += `<div class="box"><h3>Backup</h3><div class="dim">Your progress lives on this phone only. Export a backup file now and then.</div>
       <div class="row wrap mt"><button class="btn" data-act="export">Export backup</button><label class="btn alt" style="margin:0">Import backup<input type="file" accept="application/json,.json" id="importIn" hidden></label>
       ${INSTALL ? '<button class="btn gold" data-act="install">Install app</button>' : ''}</div></div>
+      <div class="box"><h3>Safety copies</h3><div class="dim">The app keeps a copy of your data at the start of each day and before each update. Restoring replaces what is in the app now.</div>
+      ${[['.snap1', 'Start of today'], ['.snap2', 'Start of yesterday'], ['.before-update', 'Before the last update']].filter(([k]) => localStorage.getItem(KEY + k)).map(([k, l]) => `<button class="btn alt wide mt" data-act="restoresnap" data-k="${k}">Restore: ${l}</button>`).join('') || '<div class="dim mt">No copies yet. The first one is made tomorrow.</div>'}</div>
       <div class="box"><h3>Danger zone</h3><button class="btn red" data-act="reset">Reset everything</button></div>`;
   }
   $('#view').innerHTML = h;
@@ -1008,6 +1015,11 @@ const ACT = {
     modal('Daily limit exceeded', `<div class="note">You are over your daily ${L.name} limit: <b>${L.now} ${L.unit}</b> against a limit of <b>${L.max} ${L.unit}</b>.</div>
       <div>This cost you 10 HP today.</div><div class="dim mt">${el.dataset.k === 'kcal' ? 'Your calorie quest only counts when you land between 300 under and 100 over your target.' : 'Sugary drinks are the usual cause. Swap the next one for water or a zero-sugar drink.'} Logged something by mistake? Delete it under "Eaten today" and the HP comes back.</div>
       <button class="btn wide mt" data-act="close">Got it</button>`);
+  },
+  restoresnap(el) {
+    const raw = localStorage.getItem(KEY + el.dataset.k); if (!raw) return;
+    if (!confirm('Replace the data in the app now with this copy?')) return;
+    localStorage.setItem(KEY, raw); location.reload();
   },
   movemenu() {
     const T = today(); let opts = '';
