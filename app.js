@@ -453,6 +453,20 @@ function renderFood() {
   }
   $('#view').innerHTML = h;
 }
+// Pull nutrition numbers out of pasted text, e.g. a Google answer. Handles "Protein: 31 g" and "31 g protein".
+function parseNut(text) {
+  const t = text.replace(/(\d),(\d{3})/g, (m, a, b) => a + b), N = /(\d+(?:\.\d+)?)/.source;
+  const GAP = /s?(?:\s*\([^)]*\))?[\s:–-]*/.source, WS = /\s*/.source, OF = /\s*(?:of\s+)?/.source;
+  const labelFirst = /protein[\s:–-]*\d/i.test(t) || !/\d\s*g?\s*(?:of\s+)?protein/i.test(t);
+  const get = (names, unit) => {
+    const m = labelFirst ? t.match(new RegExp('(?:' + names + ')' + GAP + N, 'i')) : t.match(new RegExp(N + WS + '(?:' + unit + ')?' + OF + '(?:' + names + ')', 'i'));
+    return m ? +m[1] : null;
+  };
+  const kc = t.match(/(\d+(?:\.\d+)?)\s*(?:kcal|calories|cal)\b/i) || t.match(/(?:calories|energy|kcal)[\s:–-]*(\d+(?:\.\d+)?)/i);
+  const v = { kcal: kc ? +kc[1] : null, p: get('protein', 'g'), c: get('total carbohydrate|carbohydrate|carb', 'g'), f: get('total fat|fat', 'g'), s: get('added sugar|sugar', 'g'), na: get('sodium', 'mg') };
+  Object.keys(v).forEach(k => { if (v[k] == null) delete v[k]; });
+  return { v, per100: /100\s*(?:g\b|grams?)/i.test(t) };
+}
 function foodGrid() {
   const btn = f => `<button data-act="eat" data-id="${f.id}">${esc(f.name)}<small>${f.kcal} kcal · ${f.p} g protein${f.g ? ' per 100 g' : ''}${f.s >= 8 ? ` · <b class="sug">${f.s} g sugar</b>` : ''}</small></button>`;
   return S.foods.length ? `<div class="foods">${S.foods.map(btn).join('')}</div>` : '<div class="empty">No foods saved. Tap + to add one.</div>';
@@ -920,13 +934,35 @@ const ACT = {
   delfood(el) { if (!confirm('Delete this food from your list?')) return; S.foods = S.foods.filter(f => f.id !== el.dataset.id); save(); closeModal(); render(); },
   uneat(el) { day(today()).food.splice(+el.dataset.i, 1); afterChange(); },
   customfood() {
-    modal('New food', `<label>Name</label><input id="fName" placeholder="Kare-kare">
+    modal('New food', `<label>Name</label><input id="fName" placeholder="Chicken adobo">
+      <div class="box mt"><h3>Look it up</h3>
+        <button class="btn wide" data-act="gsearch">1. Search Google</button>
+        <div class="dim mt">Copy Google's answer, come back here, then:</div>
+        <button class="btn alt wide mt" data-act="pastenut">2. Paste and fill the numbers</button>
+        <details class="mt"><summary>Paste did not work? Paste the text here</summary><textarea id="fText" rows="3" placeholder="Paste the nutrition text"></textarea><button class="btn alt sm mt" data-act="parsenut">Fill from this text</button></details></div>
       <div class="row mt"><input type="checkbox" id="fGram"><span>These numbers are per 100 g (I will weigh this food)</span></div>
       <div class="row"><div class="grow"><label>Calories</label><input id="n_kcal" type="number" inputmode="decimal"></div><div class="grow"><label>Protein (g)</label><input id="n_p" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Carbs (g)</label><input id="n_c" type="number" inputmode="decimal"></div><div class="grow"><label>Fat (g)</label><input id="n_f" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Added sugar (g)</label><input id="n_s" type="number" inputmode="decimal"></div><div class="grow"><label>Sodium (mg)</label><input id="n_na" type="number" inputmode="decimal"></div></div>
-      <div class="dim mt">Only calories or protein is required. Left unticked, the numbers count as one serving and it is added to today.</div>
+      <div class="dim mt">Check the numbers before saving. Left unticked, they count as one serving and it is added to today.</div>
       <button class="btn wide mt" data-act="savefood">Save food</button>`);
+  },
+  gsearch() {
+    const n = $('#fName').value.trim(); if (!n) return toast('Type the food name first', true);
+    window.open('https://www.google.com/search?q=' + encodeURIComponent(n + ' nutrition facts per 100 g: calories, protein, carbs, fat, sugar, sodium'), '_blank', 'noopener');
+  },
+  async pastenut() {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch (e) { /* blocked: fall back to the text box */ }
+    if (!t.trim()) { const d = $('#modal details'); if (d) d.open = true; return toast('Could not read the clipboard. Paste the text in the box', true); }
+    $('#fText').value = t; ACT.parsenut();
+  },
+  parsenut() {
+    const r = parseNut($('#fText').value), keys = Object.keys(r.v);
+    if (!keys.length) return toast('No nutrition numbers found in that text', true);
+    keys.forEach(k => { $('#n_' + k).value = r.v[k]; });
+    if (r.per100) $('#fGram').checked = true;
+    sfx('coin'); toast(`FILLED ${keys.length} OF 6 NUMBERS${r.per100 ? ' · PER 100 G' : ''}`);
   },
   savefood() {
     const e = { name: $('#fName').value.trim() || 'Food' }, gram = $('#fGram').checked;
