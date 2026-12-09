@@ -1,5 +1,5 @@
 /* DailyQuests offline cache. Bump VERSION whenever app files change. */
-const VERSION = 'dq-v6';
+const VERSION = 'dq-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'plan.js', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon_areku.png'];
 
 self.addEventListener('install', e => {

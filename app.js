@@ -30,13 +30,25 @@ const DEFAULT_FOODS = [
   ['Soft drink, 1 can', 140, 0, 39, 0, 39, 15], ['Milk tea, 1 large', 350, 3, 60, 9, 40, 80], ['3-in-1 coffee, 1 sachet', 90, 1, 15, 3, 10, 60],
   ['Iced tea (powdered), 1 glass', 90, 0, 22, 0, 21, 10], ['Chocolate bar, small', 230, 3, 25, 13, 22, 35], ["Rite 'n Lite, 1 can", 0, 0, 0, 0, 0, 20],
 ].map(([name, kcal, p, c, f, s, na]) => ({ id: uid(), name, kcal, p, c, f, s, na }));
+// Weighed foods: fixed values per 100 g (cooked unless noted). Added sugar only.
+const GRAM_FOODS = [
+  ['White rice, cooked', 130, 2.7, 28, 0.3, 0, 1], ['Brown rice, cooked', 112, 2.6, 23.5, 0.9, 0, 5],
+  ['Chicken breast, cooked', 165, 31, 0, 3.6, 0, 74], ['Chicken thigh, cooked, no skin', 209, 26, 0, 10.9, 0, 88],
+  ['Pork, lean, cooked', 242, 27, 0, 14, 0, 62], ['Beef, lean, cooked', 250, 26, 0, 15, 0, 72],
+  ['Tilapia, cooked', 128, 26, 0, 2.7, 0, 56], ['Bangus (milkfish), cooked', 190, 26, 0, 8.6, 0, 92],
+  ['Tofu', 76, 8, 1.9, 4.8, 0, 7], ['Kamote (sweet potato), boiled', 76, 1.4, 17.7, 0.1, 0, 27],
+  ['Potato, boiled', 87, 1.9, 20, 0.1, 0, 4], ['Oats, dry', 389, 16.9, 66, 6.9, 0, 2],
+  ['Pasta, cooked', 158, 5.8, 31, 0.9, 0, 1], ['Vegetables, cooked', 35, 2.4, 7, 0.4, 0, 40],
+].map(([name, kcal, p, c, f, s, na]) => ({ id: uid(), name, kcal, p, c, f, s, na, g: true }));
+// per-serving defaults that the weighed versions replace
+const DROPPED = ['Rice, 1 cup cooked', 'Chicken breast, 100 g', 'Tofu, 100 g'];
 const NUT = [['kcal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs', 'g'], ['f', 'Fat', 'g'], ['s', 'Added sugar', 'g'], ['na', 'Sodium', 'mg']];
 
 function fresh() {
   return {
-    v: 2, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
+    v: 3, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
     startDay: null, lastDay: null, days: {}, overrides: {}, bosses: {}, report: null,
-    foods: DEFAULT_FOODS,
+    foods: [...GRAM_FOODS, ...DEFAULT_FOODS.filter(f => !DROPPED.includes(f.name))],
     cats: [
       { id: 'life', name: 'Life', color: '#ff9f43' }, { id: 'design', name: 'Design', color: '#ff6bd6' },
       { id: 'social', name: 'Social Media', color: '#4ab8ff' }, { id: 'work', name: 'Work', color: '#b6e04a' },
@@ -49,7 +61,7 @@ function fresh() {
     bought: [],
     settings: {
       kcal: 1950, maintExtra: 350, protein: 110, water: 2840, glass: 946, sugar: 50, startWeight: 63.4, targetWeight: 61,
-      battleDate: PLAN.battleDate, dayStart: 4, sound: true, music: false,
+      battleDate: PLAN.battleDate, dayStart: 14, sound: true, music: false,
       reminders: [
         { t: '11:30', m: 'Weigh in and plan your protein', on: true },
         { t: '20:30', m: 'Training quest time', on: true },
@@ -73,6 +85,11 @@ function migrate(s) {
     for (const fd of s.foods) { const d = DEFAULT_FOODS.find(x => x.name === fd.name); if (d) Object.assign(fd, { c: d.c, f: d.f, s: d.s, na: d.na }); }
     for (const d of DEFAULT_FOODS) if (!s.foods.some(x => x.name === d.name)) s.foods.push({ ...d });
     s.settings.glass = 946; s.settings.water = 2840; s.v = 2;
+  }
+  if (s.v < 3) { // v3: weighed foods; food logs cleared once and day reset moved to 14:00, both at the user's request
+    s.foods = [...GRAM_FOODS.filter(g => !s.foods.some(x => x.name === g.name)), ...s.foods.filter(f => !DROPPED.includes(f.name))];
+    for (const d in s.days) { if (s.days[d].sugarHit && d === s.lastDay) s.hp = Math.min(MAXHP, s.hp + 10); s.days[d].food = []; s.days[d].sugarHit = false; }
+    s.settings.dayStart = 14; s.v = 3;
   }
   return s;
 }
@@ -401,28 +418,41 @@ function renderFood() {
   h += subnav([['add', 'Add food'], ['eaten', `Eaten today (${dy.food.length})`]]);
   if (SUB.food === 'eaten') {
     h += dy.food.length ? `<div class="box"><ul class="plain">${dy.food.map((f, i) => `<li><span class="grow">${esc(f.name)}<br><span class="dim">${f.kcal} kcal · ${f.p} g protein · ${f.s || 0} g sugar</span></span><button class="btn red sm" data-act="uneat" data-i="${i}">X</button></li>`).join('')}</ul></div>` : `<div class="empty">Nothing logged yet.</div>`;
+    if (dy.food.length) h += `<button class="btn red wide" data-act="clearfood">Clear today's food log</button>`;
   } else {
-    h += `<div class="foods">${S.foods.map(f => `<button data-act="eat" data-id="${f.id}">${esc(f.name)}<small>${f.kcal} kcal · ${f.p} g protein${f.s >= 8 ? ` · <b class="sug">${f.s} g sugar</b>` : ''}</small></button>`).join('')}</div>
+    h += `${foodGrid()}
       <button class="btn wide mt" data-act="customfood">+ New food</button>
-      <div class="dim mt">Tap a food to see its details, choose servings, and add it. Numbers are estimates.</div>`;
+      <div class="dim mt">Weighed foods have fixed values per 100 g: type the grams and the app does the maths. Numbers are estimates.</div>`;
   }
   $('#view').innerHTML = h;
 }
+function foodGrid() {
+  const btn = f => `<button data-act="eat" data-id="${f.id}">${esc(f.name)}<small>${f.kcal} kcal · ${f.p} g protein${f.g ? ' per 100 g' : ''}${f.s >= 8 ? ` · <b class="sug">${f.s} g sugar</b>` : ''}</small></button>`;
+  const g = S.foods.filter(f => f.g), s = S.foods.filter(f => !f.g);
+  return (g.length ? `<h2>By weight: enter grams</h2><div class="foods">${g.map(btn).join('')}</div>` : '')
+    + (s.length ? `<h2>By serving</h2><div class="foods">${s.map(btn).join('')}</div>` : '');
+}
 function foodModal(id) {
   const f = S.foods.find(x => x.id === id); if (!f) return;
-  modal(f.name, `<label>Servings</label><div class="row"><input id="fServ" type="number" step="0.25" min="0.25" value="1" data-id="${id}" style="width:96px">
-    ${[0.5, 1, 1.5, 2].map(n => `<button class="btn alt sm" data-act="serv" data-n="${n}" data-id="${id}">x${n}</button>`).join('')}</div>
+  const amount = f.g
+    ? `<label>How many grams?</label><div class="row wrap"><input id="fServ" type="number" inputmode="decimal" step="5" min="1" value="100" data-id="${id}" style="width:110px">
+      ${[50, 100, 150, 200, 300].map(n => `<button class="btn alt sm" data-act="serv" data-n="${n}" data-id="${id}">${n} g</button>`).join('')}</div>`
+    : `<label>Servings</label><div class="row"><input id="fServ" type="number" inputmode="decimal" step="0.25" min="0.25" value="1" data-id="${id}" style="width:96px">
+      ${[0.5, 1, 1.5, 2].map(n => `<button class="btn alt sm" data-act="serv" data-n="${n}" data-id="${id}">x${n}</button>`).join('')}</div>`;
+  modal(f.name, `${amount}
     <div class="box mt"><ul class="plain" id="fNut"></ul></div>
     <button class="btn wide" data-act="addfood" data-id="${id}">Add to today</button>
-    <details class="mt"><summary>Edit this food (per 1 serving)</summary><label>Name</label><input id="e_name" value="${esc(f.name)}">
+    <details class="mt"><summary>Edit this food (${f.g ? 'per 100 g' : 'per 1 serving'})</summary><label>Name</label><input id="e_name" value="${esc(f.name)}">
     ${NUT.map(([k, l, u]) => `<label>${l} (${u})</label><input id="e_${k}" type="number" step="0.1" value="${f[k] || 0}">`).join('')}
     <div class="row wrap mt"><button class="btn alt" data-act="savefooddef" data-id="${id}">Save changes</button><button class="btn red" data-act="delfood" data-id="${id}">Delete food</button></div></details>`);
   foodNums(id);
 }
+// multiplier for the amount typed: grams / 100 for weighed foods, servings otherwise
+const foodFactor = f => { const n = Math.max(0, num($('#fServ').value, f.g ? 100 : 1)); return [n, f.g ? n / 100 : n]; };
 function foodNums(id) {
   const f = S.foods.find(x => x.id === id), box = $('#fNut'); if (!f || !box) return;
-  const n = Math.max(0, num($('#fServ').value, 1));
-  box.innerHTML = NUT.map(([k, l, u]) => `<li><span class="grow">${l}</span><span${k === 's' && (f.s || 0) * n >= 15 ? ' class="sug"' : ''}>${Math.round((f[k] || 0) * n * 10) / 10} ${u}</span></li>`).join('');
+  const [, k2] = foodFactor(f);
+  box.innerHTML = NUT.map(([k, l, u]) => `<li><span class="grow">${l}</span><span${k === 's' && (f.s || 0) * k2 >= 15 ? ' class="sug"' : ''}>${Math.round((f[k] || 0) * k2 * 10) / 10} ${u}</span></li>`).join('');
 }
 
 let CAL = null, PSEL = [];
@@ -573,7 +603,7 @@ function weighModal() {
 function sleepModal() {
   const s = peek(today()).sleep || { bed: '02:30', wake: '10:30' };
   modal("Last night's sleep", `<label>Went to bed</label><input id="sBed" type="time" value="${s.bed}"><label>Woke up</label><input id="sWake" type="time" value="${s.wake}">
-    <div class="dim mt">Goal: in bed by 3:00 AM and 7 or more hours.</div><button class="btn mt" data-act="savesleep">Save</button>`);
+    <div class="dim mt">Goal: 7 or more hours, at about the same time each day.</div><button class="btn mt" data-act="savesleep">Save</button>`);
 }
 const blockHtml = ([name, how, items]) => `<div class="blk"><b>${esc(name)}${how ? `<small>${esc(how)}</small>` : ''}</b><ul class="dots">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
 const intervals = (r, w, rs, label = 'Round') => { const seq = []; for (let i = 1; i <= r; i++) { seq.push({ l: `${label} ${i} of ${r}`, s: w, k: 'work' }); if (i < r) seq.push({ l: 'Rest: nose in, long breath out', s: rs, k: 'rest' }); } return seq; };
@@ -769,11 +799,12 @@ const ACT = {
   serv(el) { $('#fServ').value = el.dataset.n; foodNums(el.dataset.id); },
   addfood(el) {
     const f = S.foods.find(x => x.id === el.dataset.id); if (!f) return;
-    const n = num($('#fServ').value, 1); if (!(n > 0)) return toast('Enter how many servings', true);
-    const e = { name: n === 1 ? f.name : `${f.name} x${n}` };
-    NUT.forEach(([k]) => { e[k] = Math.round((f[k] || 0) * n * 10) / 10; });
+    const [n, k2] = foodFactor(f); if (!(n > 0)) return toast(f.g ? 'Enter the grams' : 'Enter how many servings', true);
+    const e = { name: f.g ? `${f.name}, ${n} g` : n === 1 ? f.name : `${f.name} x${n}` };
+    NUT.forEach(([k]) => { e[k] = Math.round((f[k] || 0) * k2 * 10) / 10; });
     day(today()).food.push(e); closeModal(); sfx('coin'); toast(`+ ${e.name}`); afterChange();
   },
+  clearfood() { if (!confirm("Clear everything in today's food log?")) return; day(today()).food = []; afterChange(); },
   savefooddef(el) {
     const f = S.foods.find(x => x.id === el.dataset.id); if (!f) return;
     f.name = $('#e_name').value.trim() || f.name;
@@ -783,20 +814,22 @@ const ACT = {
   delfood(el) { if (!confirm('Delete this food from your list?')) return; S.foods = S.foods.filter(f => f.id !== el.dataset.id); save(); closeModal(); render(); },
   uneat(el) { day(today()).food.splice(+el.dataset.i, 1); afterChange(); },
   customfood() {
-    modal('New food', `<label>Name</label><input id="fName" placeholder="Kare-kare, 1 serving">
+    modal('New food', `<label>Name</label><input id="fName" placeholder="Kare-kare">
+      <div class="row mt"><input type="checkbox" id="fGram"><span>These numbers are per 100 g (I will weigh this food)</span></div>
       <div class="row"><div class="grow"><label>Calories</label><input id="n_kcal" type="number" inputmode="decimal"></div><div class="grow"><label>Protein (g)</label><input id="n_p" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Carbs (g)</label><input id="n_c" type="number" inputmode="decimal"></div><div class="grow"><label>Fat (g)</label><input id="n_f" type="number" inputmode="decimal"></div></div>
       <div class="row"><div class="grow"><label>Added sugar (g)</label><input id="n_s" type="number" inputmode="decimal"></div><div class="grow"><label>Sodium (mg)</label><input id="n_na" type="number" inputmode="decimal"></div></div>
-      <div class="dim mt">Only calories or protein is required. The label on the pack has the rest.</div>
-      <div class="row mt"><input type="checkbox" id="fSave" checked><span>Save to my food list</span></div><button class="btn wide mt" data-act="savefood">Add to today</button>`);
+      <div class="dim mt">Only calories or protein is required. Left unticked, the numbers count as one serving and it is added to today.</div>
+      <button class="btn wide mt" data-act="savefood">Save food</button>`);
   },
   savefood() {
-    const e = { name: $('#fName').value.trim() || 'Food' };
+    const e = { name: $('#fName').value.trim() || 'Food' }, gram = $('#fGram').checked;
     NUT.forEach(([k]) => { e[k] = Math.max(0, num($('#n_' + k).value)); });
     if (!e.kcal && !e.p) return toast('Enter calories or protein', true);
-    day(today()).food.push({ ...e });
-    if ($('#fSave').checked) S.foods.push({ id: uid(), ...e });
-    closeModal(); sfx('coin'); afterChange();
+    const f = { id: uid(), ...e }; if (gram) f.g = true;
+    S.foods.push(f); save(); sfx('coin');
+    if (gram) { render(); return foodModal(f.id); } // ask for the grams next
+    day(today()).food.push({ ...e }); closeModal(); afterChange();
   },
   newq(el) { questModal(null, el.dataset.backlog); },
   editq(el) { const q = S.quests.find(x => x.id === el.dataset.id); if (q) questModal(q); },
