@@ -49,7 +49,7 @@ const NUT = [['kcal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs',
 
 function fresh() {
   return {
-    v: 4, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
+    v: 5, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
     startDay: null, lastDay: null, days: {}, overrides: {}, bosses: {}, report: null,
     foods: STARTER_FOODS(), wlog: {},
     cats: [
@@ -78,7 +78,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const o = JSON.parse(raw);
-      if ((o.v || 1) < 4) { try { localStorage.setItem(KEY + '.before-update', raw); } catch (e) { /* storage full */ } }
+      if ((o.v || 1) < 5) { try { localStorage.setItem(KEY + '.before-update', raw); } catch (e) { /* storage full */ } }
       return migrate(o);
     }
   } catch (e) { console.error(e); }
@@ -102,6 +102,13 @@ function migrate(s) {
     const kept = s.foods.filter(f => KEEP_FOODS.includes(f.name));
     s.foods = KEEP_FOODS.map(n => kept.find(f => f.name === n) || STARTER_FOODS().find(f => f.name === n)).filter(Boolean);
     s.v = 4;
+  }
+  if (s.v < 5) { // v5: the food logs of earlier days were cleared by the v3 update; the user followed the plan on those days, so their food goals count as met
+    if (s.startDay && s.lastDay) for (let d = s.startDay; d < s.lastDay; d = addDays(d, 1)) {
+      const dy = s.days[d] || (s.days[d] = { done: {}, food: [], water: 0, weight: null, sleep: null, subs: {} });
+      if (!dy.food.length) dy.foodOk = true;
+    }
+    s.v = 5;
   }
   return s;
 }
@@ -151,8 +158,8 @@ function questsFor(d) {
   const T = today(), dy = peek(d), t = targets(d), tot = totals(d), out = [];
   out.push({ id: 'weigh', cat: 'body', title: 'Morning weigh-in', sub: dy.weight != null ? `${dy.weight} kg logged` : 'On waking, before food or water', xp: 10, auto: true, done: dy.weight != null, open: 'weigh', counts: true });
   for (const it of trainItems(d)) out.push({ id: it.id, cat: 'body', title: it.title, sub: trainSub(it), xp: it.xp, optional: it.optional, done: !!dy.done[it.id], open: 'train', it, counts: true });
-  out.push({ id: 'protein', cat: 'food', title: `Protein: ${t.protein} g`, sub: `${tot.p} / ${t.protein} g`, xp: 25, auto: true, done: tot.p >= t.protein, open: 'food', counts: true });
-  if (t.mode !== 'free') out.push({ id: 'kcal', cat: 'food', title: `Calories: land near ${t.kcal}`, sub: `${tot.kcal} / ${t.kcal} kcal` + (t.mode === 'maint' ? ' (maintenance day)' : ''), xp: 25, auto: true, done: tot.kcal >= t.kcal - 300 && tot.kcal <= t.kcal + 100, open: 'food', counts: true });
+  out.push({ id: 'protein', cat: 'food', title: `Protein: ${t.protein} g`, sub: dy.foodOk ? 'Goal met' : `${tot.p} / ${t.protein} g`, xp: 25, auto: true, done: !!dy.foodOk || tot.p >= t.protein, open: 'food', counts: true });
+  if (t.mode !== 'free') out.push({ id: 'kcal', cat: 'food', title: `Calories: land near ${t.kcal}`, sub: dy.foodOk ? 'Goal met' : `${tot.kcal} / ${t.kcal} kcal` + (t.mode === 'maint' ? ' (maintenance day)' : ''), xp: 25, auto: true, done: !!dy.foodOk || (tot.kcal >= t.kcal - 300 && tot.kcal <= t.kcal + 100), open: 'food', counts: true });
   out.push({ id: 'water', cat: 'food', title: `Water: ${tumblers(t.water)} tumblers`, sub: `${tumblers(dy.water)} of ${tumblers(t.water)} (${(dy.water / 1000).toFixed(2)} L)`, xp: 15, auto: true, done: dy.water >= t.water, open: 'food', counts: true });
   out.push({ id: 'sleep', cat: 'life', title: 'Sleep 7+ hours', sub: dy.sleep ? `${dy.sleep.bed} to ${dy.sleep.wake} (${dy.sleep.h} h)` : "Log last night's sleep", xp: 15, auto: true, done: !!dy.sleep && dy.sleep.h >= 7, open: 'sleep', counts: true });
   const dow = parse(d).getDay();
@@ -399,6 +406,7 @@ const subnav = items => `<div class="subnav">${items.map(([id, label]) => `<butt
 
 // Calories, protein and sugar for the day, shown on the Quests tab
 function nutStrip(d) {
+  if (peek(d).foodOk) return `<div class="box strip">${bar('gold', 1, 1, 'Calories: goal met')}${bar('', 1, 1, 'Protein: goal met')}</div>`;
   const t = targets(d), tot = totals(d), lim = S.settings.sugar, isT = d === today(), L = limitState(d);
   const sCls = L.s.over ? 'danger' : tot.s > lim * .6 ? 'warn' : 'ok';
   const warn = k => L[k].over && isT ? `<button class="warnico" data-act="warn" data-k="${k}" aria-label="Daily limit exceeded">⚠</button>` : '';
@@ -577,10 +585,10 @@ function weekStats(w) {
   for (const d of ds) {
     const dy = peek(d), t = targets(d), tot = totals(d);
     if (dy.weight != null) r.wts.push(dy.weight);
-    if (dy.food.length) r.logged++;
-    if (tot.p >= t.protein) r.pHit++;
+    if (dy.food.length || dy.foodOk) r.logged++;
+    if (dy.foodOk || tot.p >= t.protein) r.pHit++;
     if (t.mode !== 'deficit') r.maint++;
-    if (t.mode !== 'free') { r.kDays++; if (dy.food.length && tot.kcal >= t.kcal - 300 && tot.kcal <= t.kcal + 100) r.kHit++; if (tot.kcal > t.kcal + 100) r.over++; }
+    if (t.mode !== 'free') { r.kDays++; if (dy.foodOk || (dy.food.length && tot.kcal >= t.kcal - 300 && tot.kcal <= t.kcal + 100)) r.kHit++; if (tot.kcal > t.kcal + 100) r.over++; }
     if (dy.water >= t.water) r.water++;
     if (dy.sleep) r.sleep.push(dy.sleep.h);
     for (const it of trainItems(d)) { if (it.optional) continue; r.tAll++; if (dy.done[it.id]) r.tDone++; }
