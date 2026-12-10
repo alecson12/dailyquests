@@ -220,7 +220,7 @@ function checkLimits() {
 }
 
 function toggle(id) {
-  const T = today(), q = questsFor(T).find(x => x.id === id);
+  const T = ED(), q = questsFor(T).find(x => x.id === id);
   if (!q) return;
   if (q.auto) return openQuest(id);
   const now = !q.done;
@@ -231,7 +231,7 @@ function toggle(id) {
   afterChange();
 }
 function syncAuto() {
-  const T = today(), dy = day(T);
+  const T = ED(), dy = day(T);
   for (const q of questsFor(T)) {
     if (!q.auto || q.done === !!dy.done[q.id]) continue;
     dy.done[q.id] = q.done;
@@ -260,7 +260,13 @@ function checkBoss() {
   if (dead && !S.bosses[w.n]) { S.bosses[w.n] = true; gain(r, r); toast(`BOSS DEFEATED: ${w.boss}! +${r} XP`); sfx('level'); burst(80); }
   else if (!dead && S.bosses[w.n]) { delete S.bosses[w.n]; gain(-r, -r); }
 }
-function afterChange() { syncAuto(); checkLimits(); checkPerfect(); checkBoss(); save(); render(); }
+// keep a past day's stored score in step with edits made to it later
+function fixSum() {
+  const d = ED(); if (d >= today() || !S.days[d]) return;
+  const req = questsFor(d).filter(q => q.counts && !q.optional);
+  S.days[d].sum = { d: req.filter(q => q.done).length, t: req.length };
+}
+function afterChange() { syncAuto(); fixSum(); checkLimits(); checkPerfect(); checkBoss(); save(); render(); }
 
 /* ================= day rollover and penalties ================= */
 function hurt(n, rep) {
@@ -363,6 +369,8 @@ function drawSprite(cv, tier) {
 
 /* ================= render ================= */
 let TAB = 'quests', V = today();
+// The day being edited: the day in view when it is a past day, otherwise today. Future days are view-only.
+const ED = () => { const T = today(); return V < T ? V : T; };
 const catOf = id => id === 'body' ? { name: 'Body', color: '#5de0a5' } : id === 'food' ? { name: 'Food', color: '#ffcf4a' } : (S.cats.find(c => c.id === id) || { name: 'Other', color: '#a39ed0' });
 const bar = (cls, v, max, txt) => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, max ? v / max * 100 : 0))}%"></i>${txt ? `<em>${txt}</em>` : ''}</div>`;
 
@@ -430,13 +438,13 @@ function nutStrip(d) {
     ${(L.kcal.over || L.s.over) && isT ? '<div class="alarm">☠ OVER YOUR LIMIT: HP LOST TODAY. HOLD ⚠ FOR DETAILS</div>' : ''}</div>`;
 }
 function waterModal() {
-  const dy = peek(today()), t = targets(today());
+  const dy = peek(ED()), t = targets(ED());
   modal(`Water · ${Math.round(S.settings.glass / 29.57)} oz tumbler`, `${bar('water big', dy.water, t.water, `${tumblers(dy.water)} / ${tumblers(t.water)} tumblers · ${(dy.water / 1000).toFixed(2)} L`)}
     <div class="row"><button class="btn grow" data-act="water" data-n="1" data-m="1">+ Full tumbler</button><button class="btn alt" data-act="water" data-n="0.5" data-m="1">+ Half</button><button class="btn alt" data-act="water" data-n="-0.5" data-m="1">−</button></div>`);
 }
 
 function renderQuests() {
-  const T = today(), ro = V !== T, bl = S.quests.filter(q => q.backlog);
+  const T = today(), ro = V > T, bl = S.quests.filter(q => q.backlog);
   let h = nutStrip(SUB.quests === 'backlog' ? T : V) + subnav([['today', 'Daily quests'], ['backlog', `Backlog (${bl.length})`]]);
   if (SUB.quests === 'backlog') {
     h += bl.length ? `<div class="box"><ul class="plain">${bl.map(q => `<li><span class="grow" data-act="editq" data-id="${q.id}"><span class="tag" style="background:${catOf(q.cat).color};color:#000">${esc(catOf(q.cat).name)}</span>${esc(q.title)}</span><button class="btn sm" data-act="pull" data-id="${q.id}">To today</button></li>`).join('')}</ul></div>`
@@ -446,9 +454,9 @@ function renderQuests() {
   }
   const qs = questsFor(V), w = PLAN.weekOf(V), req = qs.filter(q => q.counts && !q.optional), dn = req.filter(q => q.done).length;
   h += `<div class="daynav"><button class="btn alt sm" data-act="day" data-n="-1">◀</button>
-    <div class="d">${V === T ? 'TODAY' : V < T ? 'PAST DAY' : 'PREVIEW'}<small>${nice(V)}</small></div>
+    <div class="d">${V === T ? 'TODAY' : V < T ? 'PAST DAY · EDITING' : 'PREVIEW'}<small>${nice(V)}</small></div>
     <button class="btn alt sm" data-act="day" data-n="1">▶</button></div>`;
-  if (ro) h += `<div class="center"><button class="btn sm" data-act="day" data-n="0">Back to today</button></div>`;
+  if (V !== T) h += `<div class="center"><button class="btn sm" data-act="day" data-n="0">Back to today</button></div>`;
   if (w) { const b = bossState(w); h += `<button class="weekline" data-act="tobosses"><span>Week ${w.n}: ${esc(w.name)}</span><span>${w.icon} ${b.dead ? 'defeated' : `${b.total - b.dmg}/${b.total} HP`}</span></button>`; }
   if (V === T && parse(T).getDay() === 0 && w) h += `<button class="weekline sun" data-act="tocheckin"><span>Sunday check-in is ready</span><span>▶</span></button>`;
   h += bar('gold big', dn, req.length, `${dn}/${req.length} daily quests`);
@@ -466,10 +474,10 @@ function renderQuests() {
 }
 
 function renderFood() {
-  const T = today(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar, L = limitState(T);
+  const T = ED(), dy = peek(T), t = targets(T), tot = totals(T), st = S.settings, lim = st.sugar, L = limitState(T);
   const modeNote = t.mode === 'free' ? 'Free day: no calorie target. Still get your protein.' : t.mode === 'maint' ? 'Maintenance day: eat a bit more, mostly rice or other carbs.' : 'Land within 300 under to 100 over your calorie target.';
-  let h = nutStrip(T) + `<div class="dim" style="margin:-4px 4px 10px">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg · ${modeNote}</div>`;
-  h += subnav([['add', 'Add food'], ['eaten', `Eaten today (${dy.food.length})`]]);
+  let h = (T !== today() ? `<button class="weekline sun" data-act="day" data-n="0"><span>Editing ${nice(T)}</span><span>Back to today ▶</span></button>` : '') + nutStrip(T) + `<div class="dim" style="margin:-4px 4px 10px">Carbs ${tot.c} g · Fat ${tot.f} g · Sodium ${tot.na} mg · ${modeNote}</div>`;
+  h += subnav([['add', 'Add food'], ['eaten', `${T === today() ? 'Eaten today' : 'Eaten'} (${dy.food.length})`]]);
   if (SUB.food === 'eaten') {
     h += dy.food.length ? `<div class="box"><ul class="plain">${dy.food.map((f, i) => `<li><span class="grow">${esc(f.name)}<br><span class="dim">${f.kcal} kcal · ${f.p} g protein · ${f.s || 0} g sugar</span></span><button class="btn red sm" data-act="uneat" data-i="${i}">X</button></li>`).join('')}</ul></div>` : `<div class="empty">Nothing logged yet.</div>`;
     if (dy.food.length) h += `<button class="btn red wide" data-act="clearfood">Clear today's food log</button>`;
@@ -666,6 +674,7 @@ function renderSettings() {
 }
 
 function render() {
+  if (TAB === 'stats' || TAB === 'settings') V = today(); // only Quests and Food can edit a past day
   renderHud();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
   const v = $('#view'), top = v.scrollTop;
@@ -704,21 +713,21 @@ function openQuest(id) {
   if (!q) return;
   if (q.open === 'train') return trainModal(q);
   if (q.open === 'quest') return questModal(q.ref);
-  if (V !== today()) return toast('You can only log for today', true);
+  if (V > today()) return toast('You cannot log a future day', true);
   if (q.open === 'weigh') return weighModal();
   if (q.open === 'sleep') return sleepModal();
   if (q.id === 'water') return waterModal();
   if (q.open === 'food') { TAB = 'food'; SUB.food = 'add'; render(); }
 }
 function weighModal() {
-  const w = peek(today()).weight;
+  const w = peek(ED()).weight;
   modal('Morning weigh-in', `<label>Weight in kg</label><input id="wIn" type="number" step="0.1" inputmode="decimal" value="${w ?? ''}" placeholder="63.4">
     <div class="dim mt">Weigh on waking, after the toilet, before food or water. Daily numbers jump around; the 7-day average is what counts.</div>
     <button class="btn mt" data-act="saveweigh">Save</button>`);
   setTimeout(() => $('#wIn')?.focus(), 50);
 }
 function sleepModal() {
-  const s = peek(today()).sleep || { bed: '02:30', wake: '10:30' };
+  const s = peek(ED()).sleep || { bed: '02:30', wake: '10:30' };
   modal("Last night's sleep", `<label>Went to bed</label><input id="sBed" type="time" value="${s.bed}"><label>Woke up</label><input id="sWake" type="time" value="${s.wake}">
     <div class="dim mt">Goal: 7 or more hours, at about the same time each day.</div><button class="btn mt" data-act="savesleep">Save</button>`);
 }
@@ -928,21 +937,21 @@ const ACT = {
   day(el) { const n = +el.dataset.n; V = n ? addDays(V, n) : today(); render(); $('#view').scrollTop = 0; },
   goto(el) { V = el.dataset.d; TAB = 'quests'; SUB.quests = 'today'; render(); $('#view').scrollTop = 0; },
   calm(el) { const d = new Date(CAL[0], CAL[1] + +el.dataset.n, 1); CAL = [d.getFullYear(), d.getMonth()]; render(); },
-  weigh() { TAB === 'stats' || V === today() ? weighModal() : toast('You can only log for today', true); },
+  weigh() { V > today() ? toast('You cannot log a future day', true) : weighModal(); },
   sleep: sleepModal,
   saveweigh() {
     const w = num($('#wIn').value, NaN);
     if (!(w > 25 && w < 250)) return toast('Enter your weight in kg', true);
-    day(today()).weight = Math.round(w * 10) / 10; closeModal(); afterChange();
+    day(ED()).weight = Math.round(w * 10) / 10; closeModal(); afterChange();
   },
   savesleep() {
     const bed = $('#sBed').value, wake = $('#sWake').value;
     if (!bed || !wake) return toast('Enter both times', true);
     const m = t => +t.slice(0, 2) * 60 + +t.slice(3);
     let h = (m(wake) - m(bed)) / 60; if (h <= 0) h += 24;
-    day(today()).sleep = { bed, wake, h: Math.round(h * 10) / 10 }; closeModal(); afterChange();
+    day(ED()).sleep = { bed, wake, h: Math.round(h * 10) / 10 }; closeModal(); afterChange();
   },
-  water(el) { const dy = day(today()); dy.water = Math.max(0, Math.round(dy.water + +el.dataset.n * S.settings.glass)); if (+el.dataset.n > 0) sfx('coin'); afterChange(); if (el.dataset.m) waterModal(); },
+  water(el) { const dy = day(ED()); dy.water = Math.max(0, Math.round(dy.water + +el.dataset.n * S.settings.glass)); if (+el.dataset.n > 0) sfx('coin'); afterChange(); if (el.dataset.m) waterModal(); },
   eat(el) { foodModal(el.dataset.id); },
   serv(el) { $('#fServ').value = el.dataset.n; foodNums(el.dataset.id); },
   addfood(el) {
@@ -950,9 +959,9 @@ const ACT = {
     const [n, k2] = foodFactor(f); if (!(n > 0)) return toast(f.g ? 'Enter the grams' : 'Enter how many servings', true);
     const e = { name: f.g ? `${f.name}, ${n} g` : n === 1 ? f.name : `${f.name} x${n}` };
     NUT.forEach(([k]) => { e[k] = Math.round((f[k] || 0) * k2 * 10) / 10; });
-    day(today()).food.push(e); closeModal(); sfx('coin'); toast(`+ ${e.name}`); afterChange();
+    day(ED()).food.push(e); closeModal(); sfx('coin'); toast(`+ ${e.name}`); afterChange();
   },
-  clearfood() { if (!confirm("Clear everything in today's food log?")) return; day(today()).food = []; afterChange(); },
+  clearfood() { if (!confirm("Clear everything in this day's food log?")) return; day(ED()).food = []; afterChange(); },
   savefooddef(el) {
     const f = S.foods.find(x => x.id === el.dataset.id); if (!f) return;
     f.name = $('#e_name').value.trim() || f.name;
@@ -960,7 +969,7 @@ const ACT = {
     save(); closeModal(); toast('FOOD UPDATED'); render();
   },
   delfood(el) { if (!confirm('Delete this food from your list?')) return; S.foods = S.foods.filter(f => f.id !== el.dataset.id); save(); closeModal(); render(); },
-  uneat(el) { day(today()).food.splice(+el.dataset.i, 1); afterChange(); },
+  uneat(el) { day(ED()).food.splice(+el.dataset.i, 1); afterChange(); },
   customfood() {
     modal('New food', `<label>Name</label><input id="fName" placeholder="200 g chicken adobo">
       <div class="box mt"><h3>Look it up</h3>
@@ -1000,7 +1009,7 @@ const ACT = {
     const f = { id: uid(), ...e }; if (gram) f.g = true;
     S.foods.push(f); save(); sfx('coin');
     if (gram) { render(); return foodModal(f.id); } // ask for the grams next
-    day(today()).food.push({ ...e }); closeModal(); afterChange();
+    day(ED()).food.push({ ...e }); closeModal(); afterChange();
   },
   newq(el) { questModal(null, el.dataset.backlog); },
   editq(el) { const q = S.quests.find(x => x.id === el.dataset.id); if (q) questModal(q); },
@@ -1078,7 +1087,7 @@ const ACT = {
 
 document.addEventListener('click', e => {
   const tab = e.target.closest('#nav button');
-  if (tab) { TAB = tab.dataset.tab; if (TAB === 'quests') V = today(); render(); $('#view').scrollTop = 0; return; }
+  if (tab) { const was = TAB; TAB = tab.dataset.tab; if (TAB === 'quests' && was === 'quests') V = today(); render(); $('#view').scrollTop = 0; return; }
   if (e.target.id === 'modal') return closeModal();
   const el = e.target.closest('[data-act]');
   if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el);
@@ -1092,7 +1101,7 @@ document.addEventListener('change', e => {
   if (el.id === 'importIn' && el.files[0]) return importBackup(el.files[0]);
   if (el.dataset.substep != null) {
     const q = S.quests.find(x => x.id === el.dataset.id); if (!q) return;
-    const rep = q.rep === 'daily' || q.rep === 'days', dy = day(today());
+    const rep = q.rep === 'daily' || q.rep === 'days', dy = day(ED());
     const arr = rep ? ((dy.subs = dy.subs || {})[q.id] = dy.subs[q.id] || []) : (q.subsDone = q.subsDone || []);
     arr[+el.dataset.substep] = el.checked; sfx('tick'); save(); if (TAB === 'quests') renderQuests(); return;
   }
