@@ -49,7 +49,7 @@ const NUT = [['kcal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs',
 
 function fresh() {
   return {
-    v: 5, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
+    v: 6, xp: 0, gold: 0, hp: MAXHP, streak: 0, best: 0, count: 0,
     startDay: null, lastDay: null, days: {}, overrides: {}, bosses: {}, report: null,
     foods: STARTER_FOODS(), wlog: {},
     cats: [
@@ -78,7 +78,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const o = JSON.parse(raw);
-      if ((o.v || 1) < 5) { try { localStorage.setItem(KEY + '.before-update', raw); } catch (e) { /* storage full */ } }
+      if ((o.v || 1) < 6) { try { localStorage.setItem(KEY + '.before-update', raw); } catch (e) { /* storage full */ } }
       return migrate(o);
     }
   } catch (e) { console.error(e); }
@@ -109,6 +109,20 @@ function migrate(s) {
       if (!dy.food.length) dy.foodOk = true;
     }
     s.v = 5;
+  }
+  if (s.v < 6) { // v6: one-time entries the user forgot to log on Dec 9: conditioning done, one meal, 3.25 tumblers of water
+    if (s.lastDay) {
+      const d = '2026-12-09', src = (s.overrides || {})[d] || d;
+      const dy = s.days[d] || (s.days[d] = { done: {}, food: [], water: 0, weight: null, sleep: null, subs: {} });
+      let fixed = 0;
+      const award = xp => { s.xp += xp; s.gold += Math.round(xp / 2); s.count = (s.count || 0) + 1; fixed++; };
+      (PLAN.days[src] || []).forEach((it, i) => { const id = `t_${src}_${i}`; if (it.k === 'cond' && !dy.done[id]) { dy.done[id] = true; award(it.xp); } });
+      dy.food.push({ name: 'Chopsuey and meat', kcal: 580, p: 33, c: 43, f: 30, s: 0, na: 0 });
+      dy.water = Math.max(dy.water || 0, Math.round(3.25 * s.settings.glass));
+      if (dy.water >= s.settings.water && !dy.done.water) { dy.done.water = true; award(15); }
+      if (dy.sum && fixed) { dy.sum.d = Math.min(dy.sum.t, dy.sum.d + fixed); s.hp = Math.min(MAXHP, s.hp + 5 * fixed); } // undo the missed-quest penalty
+    }
+    s.v = 6;
   }
   return s;
 }
